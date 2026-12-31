@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Voice over WLAN for the modem
+Documentation=file:///usr/share/doc/lisbon-ims/README.md
+After=dev-ccci_imsa.device dev-ccci_woa.device
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/lisbon-wlan
+Restart=always
+RestartSec=1
+RestartSteps=6
+RestartMaxDelaySec=60
+# a packet every 20 ms each way
+Nice=-11
+
+User=lisbon-wlan
+Group=lisbon-wlan
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+UMask=0077
+LimitCORE=0
+# which tunnels the modem counts on, for the next process
+RuntimeDirectory=lisbon-wlan
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+
+DevicePolicy=closed
+DeviceAllow=/dev/ccci_imsa rw
+DeviceAllow=/dev/ccci_woa rw
+DeviceAllow=/dev/ccci_md1_sta r
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+# only where there is such a modem
+WantedBy=dev-ccci_imsa.device

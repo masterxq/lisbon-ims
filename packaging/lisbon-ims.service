@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Voice calls of imsd in the modem
+Documentation=file:///usr/share/doc/lisbon-ims/README.md
+After=dev-ccci_imsc.device
+# It is what keeps emergency calls from waiting: tried again for ever.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/lisbon-ims
+# If both processes are gone, what the modem was told is taken back once more. It says nothing if there is nothing to take back.
+ExecStopPost=/usr/libexec/lisbon-ims --rescue
+Restart=always
+RestartSec=1
+RestartSteps=6
+RestartMaxDelaySec=60
+TimeoutStopSec=15
+OOMScoreAdjust=-900
+# the guard is still there if the worker is gone
+OOMPolicy=continue
+
+User=lisbon-ims
+Group=lisbon-ims
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+UMask=0077
+LimitCORE=0
+# The note about what the modem was told. It is worth something until the phone is switched off, whatever ended the service.
+RuntimeDirectory=lisbon-ims
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+
+DevicePolicy=closed
+DeviceAllow=/dev/ccci_imsc rw
+DeviceAllow=/dev/ccci_md1_sta r
+ReadWritePaths=/run/imsd-media
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+# only where there is such a modem
+WantedBy=dev-ccci_imsc.device

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The IMS port of the modem has one user, which is not root. The state of the modem can be read by any number.
+SUBSYSTEM=="ccci_node", KERNEL=="ccci_imsc", GROUP="lisbon-ims", MODE="0660", TAG+="systemd"
+SUBSYSTEM=="ccci_md_sta", KERNEL=="ccci_md1_sta", GROUP="lisbon-ims", MODE="0640"

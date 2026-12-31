@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Where imsd finds the media side: only this service puts a socket there, only imsd gets at it.
+d /run/imsd-media 2750 lisbon-ims imsd -

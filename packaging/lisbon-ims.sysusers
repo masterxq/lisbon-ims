@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+u lisbon-ims - "Voice calls in the modem" - -
+# as in the package of imsd: the only one that may connect
+u imsd - "IMS registration" - -

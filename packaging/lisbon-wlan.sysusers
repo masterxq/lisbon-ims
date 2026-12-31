@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+u lisbon-wlan - "Voice over WLAN for the modem" - -
+# for the state of the modem; the unit keeps it away from the port of lisbon-ims
+m lisbon-wlan lisbon-ims
+# and for the sockets of the tunnel service
+u imsd - "IMS registration" - -
+m lisbon-wlan imsd
