@@ -102,12 +102,21 @@ static uint64_t now_ms(void)
 
 /* ---- packets ---- */
 
-/* The answers to the modem and the received packets, in this order of arrival. If there is no room, the oldest packet goes. */
+/*
+ * The answers to the modem and the received packets, in this order of arrival. If there is no room, the oldest packet goes,
+ * and never an answer as long as there is a packet: the modem waits for it.
+ */
 static uint8_t *place(size_t len)
 {
 	struct packet *p;
 
 	if (count == WAITING) {
+		unsigned int i = 0;
+
+		while (i < count && waiting[(first + i) % WAITING].b[0] != IMSA_RECEIVED)
+			i++;
+		for (i %= count; i; i--)	/* the answers before it move up */
+			waiting[(first + i) % WAITING] = waiting[(first + i - 1) % WAITING];
 		first = (first + 1) % WAITING;
 		count--;
 		late++;

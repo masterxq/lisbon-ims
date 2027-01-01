@@ -290,7 +290,7 @@ def tunnel_lost():
             check("nothing in the clear", not seen(air), here[0])
             time.sleep(1)
             inside = tunnel()
-            time.sleep(1)
+            time.sleep(2)           # the kernel takes up to a second to report a new device
             send(range(20, 25))
             got = seen(inside)
             check("goes on in the new one", got == list(range(20, 25)), got)
@@ -322,6 +322,30 @@ def crowd():
         os.unlink(f"{p.dir}/dev/full")
         got = [struct.unpack_from(">H", b, 14)[0] for b in p.imsa.all(0.3)]
         check("the latest ones only", got and got[-1] == 109 and got[0] > 100 and got == sorted(got), got)
+
+
+@case
+def answers_stay():
+    """The port is full, and packets come all the time: they go, an answer the modem waits for does not."""
+    with Phone() as p:
+        p.imsa.read()
+        f, here = far(), free()
+        p.filter(1, 0, here, f.getsockname())
+        p.imsa.read()
+        open(f"{p.dir}/dev/full", "w").close()
+        for n in range(3):
+            f.sendto(packet(n, 80), here)
+        time.sleep(0.05)
+        p.filter(5, 0, here, f.getsockname())
+        time.sleep(0.05)
+        for n in range(3, 60):
+            f.sendto(packet(n, 80), here)
+            time.sleep(0.001)
+        os.unlink(f"{p.dir}/dev/full")
+        got = p.imsa.all(0.5)
+        numbers = [struct.unpack_from(">H", b, 14)[0] for b in got if b[0] == 0x81]
+        check("the answer", struct.pack("<III", 6, 0, 0) in got, len(got))
+        check("the latest packets, in order", len(numbers) > 20 and numbers[-1] == 59 and numbers == sorted(numbers), numbers)
 
 
 @case
