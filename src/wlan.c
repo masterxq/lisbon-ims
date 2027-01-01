@@ -6,7 +6,9 @@
  * It is a process of its own because it needs the network, which lisbon-ims must not have, and because nothing depends on it that
  * concerns emergency calls: without it there are no calls over WLAN, and that is all.
  *
- * Packets go only where the modem says, from an address that belongs to a tunnel; if the address is not there, they go nowhere.
+ * Packets go only where the modem says, from an address that belongs to a tunnel, and only over the device that has the address: when
+ * the tunnel is lost the kernel would send those of a socket that is still open over the WLAN, in the clear. If the address is not
+ * there, they go nowhere.
  * What is late is thrown away, as in every network.
  */
 #define _GNU_SOURCE
@@ -16,6 +18,8 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pwd.h>
@@ -184,6 +188,40 @@ static void mark(struct flow *w)
 	setsockopt(w->fd, SOL_SOCKET, SO_PRIORITY, &priority, sizeof(priority));	/* after the class, which sets it as well */
 }
 
+/* Ties the socket to the device that has the address, for good: one of the same name that comes later is another one. */
+static int bind_device(int fd, const struct sockaddr_storage *a)
+{
+	struct ifaddrs *list, *i;
+	int err = -1;
+
+	if (getifaddrs(&list))
+		return -1;
+	for (i = list; i; i = i->ifa_next) {
+		const struct sockaddr *b = i->ifa_addr;
+
+		if (!b || b->sa_family != a->ss_family)
+			continue;
+		if (b->sa_family == AF_INET6
+		    ? !memcmp(&((const struct sockaddr_in6 *)b)->sin6_addr, &((const struct sockaddr_in6 *)a)->sin6_addr, 16)
+		    : ((const struct sockaddr_in *)b)->sin_addr.s_addr == ((const struct sockaddr_in *)a)->sin_addr.s_addr)
+			break;
+	}
+	if (i)
+		err = setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, i->ifa_name, strlen(i->ifa_name) + 1);
+	else
+		errno = EADDRNOTAVAIL;
+	freeifaddrs(list);
+	return err;
+}
+
+static int device_gone(int fd)
+{
+	char name[IFNAMSIZ];
+	socklen_t len = sizeof(name);
+
+	return getsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, name, &len) < 0;
+}
+
 static void open_flow(unsigned int tid)
 {
 	struct flow *w = &flows[tid];
@@ -191,7 +229,7 @@ static void open_flow(unsigned int tid)
 	socklen_t len = name_of(&w->f, 0, &a);
 
 	w->fd = socket(a.ss_family, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-	if (w->fd >= 0 && bind(w->fd, (struct sockaddr *)&a, len)) {
+	if (w->fd >= 0 && (bind_device(w->fd, &a) || bind(w->fd, (struct sockaddr *)&a, len))) {
 		int e = errno;
 
 		close(w->fd);
@@ -247,10 +285,16 @@ static void send_packet(const struct imsa_message *m)
 	if (w->fd < 0 && now_ms() >= w->again)
 		open_flow(m->tid);
 	len = name_of(&w->f, 1, &a);
-	if (w->fd >= 0 && imsa_is_rtp(m->data, m->len) && sendto(w->fd, m->data, m->len, MSG_NOSIGNAL, (struct sockaddr *)&a, len) == (ssize_t)m->len)
+	if (w->fd >= 0 && imsa_is_rtp(m->data, m->len) && sendto(w->fd, m->data, m->len, MSG_NOSIGNAL, (struct sockaddr *)&a, len) == (ssize_t)m->len) {
 		w->sent++;
-	else
+	} else {
 		w->unsent++;
+		if (w->fd >= 0 && device_gone(w->fd)) {	/* a new tunnel can have the same address */
+			note("flow %u: the tunnel is gone", m->tid);
+			close(w->fd);
+			w->fd = -1;
+		}
+	}
 }
 
 static void serve_imsa(void)

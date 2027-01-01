@@ -233,6 +233,71 @@ def address_missing():
         check("goes now", f.recv(2000) == packet(2))
 
 
+def device(name, *addresses):
+    for args in (["link", "add", name, "type", "dummy"], *(["address", "add", a, "dev", name, *(["nodad"] if ":" in a else [])] for a in addresses), ["link", "set", name, "up"]):
+        subprocess.run(["ip", *args], check=True)
+
+
+@case
+def tunnel_lost():
+    """The tunnel goes away in a call: nothing of the voice goes over the WLAN. It goes on in a new tunnel with the same address."""
+    if "WLAN_TEST_NET" not in os.environ:       # a network of its own
+        command = ["unshare", "-rn", sys.executable, "-B", os.path.abspath(__file__), PROGRAM, SHIM, "tunnel_lost"]
+        if subprocess.run(["unshare", "-rn", "true"], stderr=subprocess.DEVNULL).returncode:
+            print("tunnel_lost: skipped, needs a network namespace")
+            return
+        check("in its own network", not subprocess.run(command, env=dict(os.environ, WLAN_TEST_NET="1")).returncode)
+        return
+    device("wlan9", "192.0.2.2/24", "2001:db8:1::2/64")
+    for v, gateway in ("-4", "192.0.2.1"), ("-6", "2001:db8:1::1"):
+        subprocess.run(["ip", "neigh", "add", gateway, "lladdr", "02:00:00:00:00:01", "dev", "wlan9"], check=True)
+        subprocess.run(["ip", v, "route", "add", "default", "via", gateway, "dev", "wlan9"], check=True)
+    for here, there in (("10.77.0.2", 40000), ("10.78.0.1", 40002)), (("2001:db8:5::2", 40000), ("2001:db8:6::1", 40002)):
+        v6 = ":" in here[0]
+
+        def tunnel():
+            device("ims-wlan9", here[0] + ("/128" if v6 else "/32"))
+            subprocess.run(["ip", "-6" if v6 else "-4", "route", "add", there[0], "dev", "ims-wlan9"], check=True)
+            subprocess.run(["ip", "neigh", "add", there[0], "lladdr", "02:00:00:00:00:02", "dev", "ims-wlan9"], check=True)
+            return sniffer("ims-wlan9")
+
+        def send(numbers):
+            for n in numbers:
+                p.filter(0x80, 0, here, there, struct.pack("<I", 45) + packet(n))
+                time.sleep(0.02)
+
+        def sniffer(name):
+            s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
+            s.bind((name, 0))
+            return s
+
+        def seen(s):
+            out = []
+            while select.select([s], [], [], 0.1)[0]:
+                data = s.recv(4096)
+                out += [n for n in range(40) if packet(n) in data]
+            return out
+
+        with Phone() as p:
+            p.imsa.read()
+            air, inside = sniffer("wlan9"), tunnel()
+            p.filter(1, 0, here, there)
+            p.imsa.read()
+            send(range(5))
+            check("through the tunnel", seen(inside) == list(range(5)))
+            subprocess.run(["ip", "link", "del", "ims-wlan9"], check=True)
+            send(range(5, 15))
+            check("nothing in the clear", not seen(air), here[0])
+            time.sleep(1)
+            inside = tunnel()
+            time.sleep(1)
+            send(range(20, 25))
+            got = seen(inside)
+            check("goes on in the new one", got == list(range(20, 25)), got)
+            check("nothing in the clear at all", not seen(air))
+            subprocess.run(["ip", "link", "del", "ims-wlan9"], check=True)
+
+
 @case
 def crowd():
     """Many at once: the modem gets a few at a time, and what is late not at all."""
